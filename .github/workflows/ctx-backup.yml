@@ -1,0 +1,134 @@
+# The store's backup, run on GitHub so the database password stays in GitHub's secrets and never passes through
+# a Claude session. Run by hand only (Actions > ctx backup > Run workflow); nothing schedules it yet.
+#
+# What it does, in one job:
+#   1. counts the rows of every ctx table on the live store (read only);
+#   2. pg_dump of the schemas ctx and supabase_migrations, schema and data, custom format;
+#   3. counts again, and fails if the store changed while it was dumping (run it again then);
+#   4. saves the cron jobs (cron.job) as a CSV beside it;
+#   5. restores the dump into a throwaway Postgres in this job, counts every ctx table there, and fails loudly on
+#      any difference;
+#   6. keeps the files only as a run artifact for a few days. Nothing is committed. The files hold the owner's
+#      words, so anyone who can read the repo can download them while they last. So the job runs only in a
+#      private repository: in a public one it is skipped, since its artifact and logs would be public.
+#
+# Settings: the repository variable CTX_PROJECT_REF (the Supabase project ref), and the secret CTX_DB_PASSWORD, in
+# the environment ctx-backup (or as a repo secret). The host, port and user are not
+# secret: the session pooler's, from the Supabase dashboard (Connect > Session pooler), because GitHub's runners
+# usually can't reach the direct host, which is IPv6 only. Nothing here prints the password or a connection string.
+
+name: ctx backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      pooler_host:
+        description: "Session pooler host, e.g. aws-0-<region>.pooler.supabase.com (Supabase > Connect > Session pooler)"
+        required: true
+      keep_days:
+        description: "Days to keep the backup files (1 to 7)"
+        required: false
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ctx-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.event.repository.private == true   # never in a public repo: the dump would be a public artifact
+    runs-on: ubuntu-24.04
+    environment: ctx-backup
+    timeout-minutes: 20
+    services:
+      restore:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: throwaway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PROJECT_REF: ${{ vars.CTX_PROJECT_REF }}   # the Supabase project ref: a repository variable, not in the file
+      LIVE_HOST: ${{ inputs.pooler_host }}
+      KEEP_DAYS: ${{ inputs.keep_days }}
+    steps:
+      - name: Check the inputs and the secret
+        env:
+          CTX_DB_PASSWORD: ${{ secrets.CTX_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CTX_DB_PASSWORD}" ]; then
+            echo "::error::CTX_DB_PASSWORD is empty: add it to the environment ctx-backup (or as a repo secret)"; exit 1
+          fi
+          if ! printf '%s' "$PROJECT_REF" | grep -Eq '^[a-z0-9]{20}$'; then
+            echo "::error::set the repository variable CTX_PROJECT_REF to the Supabase project ref (20 letters and digits)"; exit 1
+          fi
+          if ! printf '%s' "$LIVE_HOST" | grep -Eq '^[a-z0-9-]+(\.[a-z0-9-]+)*\.pooler\.supabase\.com$'; then
+            echo "::error::pooler_host should be the session pooler's host, ending in .pooler.supabase.com"; exit 1
+          fi
+          if ! printf '%s' "$KEEP_DAYS" | grep -Eq '^[1-7]$'; then
+            echo "::error::keep_days is a number from 1 to 7"; exit 1
+          fi
+
+      - name: Install the Postgres 17 client (pg_dump must be at least the server's version)
+        run: |
+          set -euo pipefail
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Back up and check
+        env:
+          PGPASSWORD: ${{ secrets.CTX_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p out
+          STAMP=$(date -u +%Y-%m-%dT%H%MZ)
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          live() { psql "host=$LIVE_HOST port=5432 dbname=postgres user=postgres.$PROJECT_REF sslmode=require" -X -q -v ON_ERROR_STOP=1 "$@"; }
+          COUNTS="select table_schema || '.' || table_name, (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint
+                    from information_schema.tables where table_schema in ('ctx', 'supabase_migrations') and table_type = 'BASE TABLE' order by 1"
+
+          echo "Live store: $(live -At -c 'show server_version')"
+          live -At -F ' ' -c "set row_security = off; $COUNTS" | LC_ALL=C sort > out/live-before.txt
+          echo "Tables counted on the live store: $(wc -l < out/live-before.txt)"
+
+          pg_dump "host=$LIVE_HOST port=5432 dbname=postgres user=postgres.$PROJECT_REF sslmode=require" \
+            --format=custom --no-password --schema=ctx --schema=supabase_migrations \
+            --file="out/ctx-$STAMP.dump"
+          live -At -F ' ' -c "set row_security = off; $COUNTS" | LC_ALL=C sort > out/live-after.txt
+          if ! diff -q out/live-before.txt out/live-after.txt >/dev/null; then
+            echo "::error::The store changed while it was being dumped. Run the workflow again."; exit 1
+          fi
+          live -c "\copy (select jobname, schedule, command, active from cron.job order by jobname) to 'out/cron-jobs-$STAMP.csv' csv header"
+          echo "Cron jobs saved: $(($(wc -l < "out/cron-jobs-$STAMP.csv") - 1))"
+
+          # The restore check, into the throwaway Postgres beside this job.
+          export PGPASSWORD=throwaway
+          scratch() { psql "host=localhost port=5432 dbname=postgres user=postgres" -X -q -v ON_ERROR_STOP=1 "$@"; }
+          for r in ctx_owner ctx_claude_code ctx_grok_bot ctx_chat; do scratch -c "create role $r nologin" ; done
+          pg_restore --dbname="host=localhost port=5432 dbname=postgres user=postgres" --no-owner --no-acl --exit-on-error \
+            "out/ctx-$STAMP.dump"
+          scratch -At -F ' ' -c "$COUNTS" | LC_ALL=C sort > out/restored.txt
+          echo "Table                                      live   restored"
+          LC_ALL=C join -a1 -a2 -e MISSING -o 0,1.2,2.2 out/live-before.txt out/restored.txt | awk '{ printf "%-40s %6s %10s\n", $1, $2, $3 }'
+          if ! diff -q out/live-before.txt out/restored.txt >/dev/null; then
+            echo "::error::The restored copy does not match the live store table for table (see above). Do not rely on this backup."; exit 1
+          fi
+          echo "PASS: every ctx table restored with the same number of rows ($(awk '{ s += $2 } END { print s }' out/live-before.txt) rows in all)."
+          sha256sum "out/ctx-$STAMP.dump" "out/cron-jobs-$STAMP.csv" > "out/SHA256SUMS-$STAMP.txt"
+          rm out/live-after.txt out/restored.txt
+          mv out/live-before.txt "out/row-counts-$STAMP.txt"
+
+      - name: Keep the files as a short-lived run artifact (never committed)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctx-backup-${{ env.STAMP }}
+          path: out/
+          retention-days: ${{ inputs.keep_days }}
+          if-no-files-found: error

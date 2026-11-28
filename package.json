@@ -1,0 +1,17 @@
+{
+  "name": "ctx-store",
+  "private": true,
+  "description": "ctx: one shared, checked record of an owner's rules, decisions and words for their AI agents. See README.md.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

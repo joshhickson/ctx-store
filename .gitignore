@@ -1,0 +1,10 @@
+node_modules/
+secrets/
+spool/
+scratch/
+*.key
+__pycache__/
+josh.html
+josh.html.tmp
+backups/
+exports/

@@ -1,0 +1,43 @@
+# Keeps the store's Free plan Supabase project from being paused for inactivity: one harmless API read
+# (scripts/keep_awake.mjs) every 6 hours. Off until switched on; see docs/keep-awake.md.
+#
+# Two locks, both switched by hand:
+#   1. Scheduled runs happen only on the default branch (GitHub's rule).
+#   2. Even on the default branch, a scheduled run does nothing unless the repository variable
+#      CTX_KEEP_AWAKE is set to "on".
+# A manual run (Actions tab, "Run workflow") is a dry run unless "dry_run" is unticked.
+name: ctx keep-awake
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: check the settings and make no request'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ctx-keep-awake
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    if: github.event_name == 'workflow_dispatch' || vars.CTX_KEEP_AWAKE == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/keep_awake.mjs
+          sparse-checkout-cone-mode: false
+      - name: Ping the store
+        env:
+          CTX_SUPABASE_URL: ${{ secrets.CTX_SUPABASE_URL }}
+          CTX_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CTX_SUPABASE_PUBLISHABLE_KEY }}
+          CTX_KEEP_AWAKE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: node scripts/keep_awake.mjs

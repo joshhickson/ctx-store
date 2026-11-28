@@ -1,0 +1,36 @@
+{
+  "format": "ctx-import-plan/1",
+  "project": { "id": "SGD", "name": "Sample garden", "question_cap": 3 },
+  "sources": [
+    { "id": "graph", "store": "sample-graph", "path": "sample-graph.json", "declared_by": "the graph's node count",
+      "declared": { "decision": 1, "rule": 1, "note": 1, "words": 1 } },
+    { "id": "ledger", "store": "sample-ledger", "path": "ledger.md", "declared_by": "the ledger's row count",
+      "declared": { "decision": 1, "task": 1, "entry": 1 } }
+  ],
+  "items": [
+    { "key": "graph-D33", "source": "graph", "old_id": "D33", "old_kind": "decision", "action": "import", "kind": "decision",
+      "fields": { "text": "Use the north bed for the trial rows this season." },
+      "his_words": { "file": "notes.md", "line": 3, "line_text": "Use the north bed for the trial rows this season.",
+                     "quote": "Use the north bed for the trial rows", "said_at": "2026-10-02T17:00:00Z" },
+      "source_text": "D33: north bed for the trial rows" },
+    { "key": "graph-R2", "source": "graph", "old_id": "R2", "old_kind": "rule", "action": "import", "kind": "rule",
+      "fields": { "text": "Never move the seed trays while the sprouts are under a week old.", "text_is_his": true,
+                  "reason": "Sample reason: the roots tear.", "scope_projects": ["SGD"], "review_on": "2027-02-01", "status": "proposed" },
+      "his_words": { "file": "notes.md", "line": 5, "line_text": "Never move the seed trays while the sprouts are under a week old.",
+                     "quote": "Never move the seed trays while the sprouts are under a week old." } },
+    { "key": "graph-N5", "source": "graph", "old_id": "N5", "old_kind": "note", "action": "import", "kind": "note",
+      "fields": { "text": "Compost bins stay clear of the shed door." },
+      "his_words": { "file": "notes.md", "line": 4, "line_text": "Keep the compost bins away from the shed door.",
+                     "quote": "Keep the compost bins away from the shed door." } },
+    { "key": "graph-W1", "source": "graph", "old_id": "W1", "old_kind": "words", "action": "import", "kind": "words",
+      "his_words": { "file": "notes.md", "line": 6, "line_text": "The shade cloth goes up once the afternoons pass thirty degrees.",
+                     "quote": "The shade cloth goes up once the afternoons pass thirty degrees." } },
+    { "key": "ledger-D33", "source": "ledger", "old_id": "D33", "old_kind": "decision", "action": "import", "kind": "decision",
+      "fields": { "text": "Order the drip lines from the usual shop." }, "source_text": "D33 | decided | Order the drip lines from the usual shop." },
+    { "key": "ledger-T12", "source": "ledger", "old_id": "T12", "old_kind": "task", "action": "import", "kind": "task",
+      "fields": { "title": "Sharpen the pruning shears before the spring cut", "owner": "claude-code" },
+      "links": [ { "kind": "serves", "to": "ledger-D33" } ] },
+    { "key": "ledger-E4", "source": "ledger", "old_id": "E4", "old_kind": "entry", "action": "leave_behind",
+      "why_left": "Says only \"see above\": nothing to carry." }
+  ]
+}

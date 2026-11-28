@@ -1,0 +1,12 @@
+{
+  "format": "ctx-export-targets/1",
+  "note": "Where `ctx export --to-repos` writes each project's export. Exports go into private repos only; a public repo gets a paired private repo (export_repo). A folder is root\\<repo name> unless the entry gives path or export_path. See scripts/lib/export_targets.mjs. The entries below are examples: replace them with your own.",
+  "root": "C:\\work",
+  "subdir": "ctx-exports",
+  "projects": {
+    "TS": [
+      { "repo": "your-account/test-shop" },
+      { "repo": "your-account/test-shop-site" }
+    ]
+  }
+}
