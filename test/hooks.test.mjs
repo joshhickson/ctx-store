@@ -118,7 +118,7 @@ describe('Build step 3, end to end: the hook script against the door', () => {
       ['PostToolUse', 'PreCompact', 'PreToolUse', 'SessionStart', 'Stop', 'SubagentStart', 'UserPromptSubmit']);
     assert.equal(settings.autoCompactWindow, 500000);
     const mcp = JSON.parse(readFileSync(join(repo, '.mcp.json'), 'utf8'));
-    assert.match(mcp.mcpServers.ctx.headersHelper, /ctx_hook\.py" headers$/);
+    assert.match(mcp.mcpServers.ctx.headersHelper, /\.claude\/ctx\/ctx_hook\.py headers$/);
     assert.equal(readFileSync(join(repo, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n');
     for (const f of ['.claude/settings.json', '.mcp.json', '.claude/ctx/config.json']) {
       assert.ok(!readFileSync(join(repo, f), 'utf8').includes(KEY), f);
@@ -283,10 +283,12 @@ describe('Build step 3, end to end: the hook script against the door', () => {
     const r = await run(repo, 'Stop', ev('Stop', { stop_hook_active: false, last_assistant_message: 'Done: the readme is fixed.' }));
     assert.equal(r.json.decision, 'block');
     assert.match(r.json.reason, /^B5: this turn edited files/m);
+    assert.match(r.json.reason, /changed 1 file\(s\) in this repo.*short note of its own: when you commit/);   // the repo's own note
     assert.match(r.json.reason, /^B7: the reply says "(Done|fixed)"/m);
     const again = await run(repo, 'Stop', ev('Stop', { stop_hook_active: true, last_assistant_message: 'Done.' }));
     assert.equal(again.json, null);
-    await run(repo, 'PostToolUse', ev('PostToolUse', { tool_name: 'mcp__ctx__log_turn', tool_input: {}, tool_response: [{ type: 'text', text: 'Recorded S3-H-0001 (turn, version 1).' }] }));
+    const logged = await run(repo, 'PostToolUse', ev('PostToolUse', { tool_name: 'mcp__ctx__log_turn', tool_input: {}, tool_response: [{ type: 'text', text: 'Recorded S3-H-0001 (turn, version 1).' }] }));
+    assert.match(ctxOf(logged), /commit message, or the pull request, what changed and why/);
     await run(repo, 'PostToolUse', ev('PostToolUse', { tool_name: 'mcp__ctx__add_check', tool_input: {}, tool_response: [{ type: 'text', text: 'Recorded S3-K-0009 (check, version 1).' }] }));
     const ok = await run(repo, 'Stop', ev('Stop', { stop_hook_active: false, last_assistant_message: 'Done: fixed and checked.' }));
     assert.equal(ok.json, null);
